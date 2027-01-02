@@ -1,5 +1,6 @@
 """Tests for base provider."""
 
+from contextlib import ExitStack
 from unittest.mock import patch
 
 import pytest
@@ -36,6 +37,20 @@ class ConcreteProvider(BaseProvider):
 
 class TestBaseProvider:
     """Tests for BaseProvider abstract class."""
+
+    def test_default_socket_delivery_fails_before_writing(self):
+        """A provider without an inbox can always fall back to paste."""
+        from cli_agent_orchestrator.providers import base, claude_code
+
+        provider = ConcreteProvider("term-123", "session-1", "window-0")
+        provider.restore_messaging_socket()
+        assert provider.has_messaging_socket is False
+        assert provider.can_send_orchestrated_via_socket() is False
+        assert base.SocketPreWriteError is claude_code.SocketPreWriteError
+        with ExitStack() as resources, pytest.raises(base.SocketPreWriteError):
+            provider.connect_messaging_socket(resources)
+        with pytest.raises(base.SocketPreWriteError):
+            provider.send_orchestrated_via_socket("task")
 
     def test_init(self):
         """Test provider initialization."""

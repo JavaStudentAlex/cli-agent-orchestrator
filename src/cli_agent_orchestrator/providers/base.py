@@ -19,11 +19,13 @@ Each provider must implement pattern matching for its specific CLI's prompt
 and output format to reliably detect status changes.
 """
 
+import contextlib
 import logging
 import re
+import socket
 import time
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Any, Dict, FrozenSet, List, Optional
+from typing import TYPE_CHECKING, Any, Callable, Dict, FrozenSet, List, Optional
 
 from cli_agent_orchestrator.models.terminal import TerminalStatus
 
@@ -31,6 +33,10 @@ if TYPE_CHECKING:
     from cli_agent_orchestrator.models.agent_profile import AgentProfile
 
 logger = logging.getLogger(__name__)
+
+
+class SocketPreWriteError(OSError):
+    """The socket received no bytes, so delivery can fall back to the terminal."""
 
 
 class OutputExtractionError(ValueError):
@@ -219,6 +225,44 @@ class BaseProvider(ABC):
     def status(self) -> TerminalStatus:
         """Get current provider status."""
         return self._status
+
+    @property
+    def has_messaging_socket(self) -> bool:
+        """Return whether this launch has a messaging socket configured."""
+        return False
+
+    def can_send_orchestrated_via_socket(self) -> bool:
+        """Return whether the provider's inbox appears ready for delivery."""
+        return False
+
+    def connect_messaging_socket(self, resources: contextlib.ExitStack) -> socket.socket:
+        """Connect to the inbox before changing the receiver's turn state.
+
+        :param resources: Owns the connection until dispatch completes.
+        :returns: The connected socket.
+        :raises SocketPreWriteError: This provider has no available inbox.
+        """
+        raise SocketPreWriteError("Provider has no messaging socket")
+
+    def send_orchestrated_via_socket(
+        self,
+        payload: str,
+        pre_write_hook: Callable[[], None] | None = None,
+        *,
+        connection: socket.socket | None = None,
+    ) -> None:
+        """Deliver a task without typing into the input box.
+
+        :param payload: Complete task text.
+        :param pre_write_hook: Called immediately before the first possible write.
+        :param connection: Socket opened by the caller, if any.
+        :raises SocketPreWriteError: No bytes could have reached the inbox.
+        :raises OSError: Delivery is uncertain after a write starts.
+        """
+        raise SocketPreWriteError("Provider has no messaging socket")
+
+    def restore_messaging_socket(self) -> None:
+        """Reattach to a running inbox after a restart if the provider supports it."""
 
     @property
     def paste_enter_count(self) -> int:

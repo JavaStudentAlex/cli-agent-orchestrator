@@ -153,8 +153,8 @@ from cli_agent_orchestrator.providers.base import (
     ComposerPasteToken,
     OutputExtractionError,
     OutputExtractionRejected,
+    SocketPreWriteError,
 )
-from cli_agent_orchestrator.providers.claude_code import SocketPreWriteError
 from cli_agent_orchestrator.providers.kiro_capabilities import (
     MISSING_FLAG_REMEDY,
     KiroCapabilities,
@@ -8656,9 +8656,9 @@ def dispatch_input(
         backend = get_backend()
         connection = None
         has_socket = getattr(provider, "has_messaging_socket", False) is True
-        if orchestration_type is not None and has_socket:
+        if orchestration_type is not None and provider is not None and has_socket:
             try:
-                connection = getattr(provider, "connect_messaging_socket")(resources)
+                connection = provider.connect_messaging_socket(resources)
             except SocketPreWriteError as exc:
                 window = metadata["tmux_session"], metadata["tmux_window"]
                 if (
@@ -8784,9 +8784,10 @@ def dispatch_input(
                     exc,
                 )
 
-        if connection is not None:
-            send = getattr(provider, "send_orchestrated_via_socket")
-            send(message, pre_write_hook=_resample_dispatch_boundary, connection=connection)
+        if connection is not None and provider is not None:
+            provider.send_orchestrated_via_socket(
+                message, pre_write_hook=_resample_dispatch_boundary, connection=connection
+            )
         else:
             if provider is not None:
                 provider.last_dispatch_used_socket = False

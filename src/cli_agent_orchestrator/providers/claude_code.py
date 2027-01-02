@@ -37,7 +37,11 @@ from cli_agent_orchestrator.models.provider_context import (
     validate_profile_context,
 )
 from cli_agent_orchestrator.models.terminal import TerminalStatus
-from cli_agent_orchestrator.providers.base import BaseProvider, ComposerPasteToken
+from cli_agent_orchestrator.providers.base import (
+    BaseProvider,
+    ComposerPasteToken,
+    SocketPreWriteError,
+)
 from cli_agent_orchestrator.services.settings_service import get_server_settings
 from cli_agent_orchestrator.telemetry import launch as telemetry_launch
 from cli_agent_orchestrator.utils import agent_profiles
@@ -64,10 +68,6 @@ _SETTINGS_WRITE_LOCK = threading.Lock()
 BYPASS_PERMISSIONS_FLAG = "--dangerously-skip-permissions"
 _SOCKET_TIMEOUT = 2.0
 _SOCKET_FALLBACK_ROOT = Path("/tmp")
-
-
-class SocketPreWriteError(OSError):
-    """The socket received no bytes, so delivery can fall back to the terminal."""
 
 
 def _socket_directories(uid: Optional[int]) -> list[Path]:
