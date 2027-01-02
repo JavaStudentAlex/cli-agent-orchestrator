@@ -97,6 +97,23 @@ def test_socket_dispatch_and_manual_answer(socket_dispatch, kind):
     sock.sendall.assert_called_once()
 
 
+def test_socket_opt_out_uses_terminal_paste(socket_dispatch, monkeypatch):
+    """Deliver an orchestrated message through tmux when the inbox is disabled.
+
+    :param socket_dispatch: Claude provider with a recording backend.
+    :param monkeypatch: Disable the socket in a socket-capable launch.
+    """
+    provider, sock, backend = socket_dispatch
+    monkeypatch.setattr(claude_code, "CLAUDE_INBOX_SOCKET", False)
+    with patch.object(claude_code, "_prepare_socket", return_value=Path("worker.sock")):
+        provider._build_claude_command(None)
+    service.dispatch_input(
+        "worker", "task", orchestration_type=OrchestrationType.SEND_MESSAGE, frozen_memory=""
+    )
+    sock.connect.assert_not_called()
+    assert backend.send_keys.call_args.args == ("s", "w", "task")
+
+
 def test_socket_rejects_unencodable_input_before_write(socket_dispatch):
     """Report a lone surrogate as unsent without implying the terminal is missing.
 

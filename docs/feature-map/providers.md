@@ -169,8 +169,9 @@ including when the terminal omits the column (for example, `ESC [ H`).
   the first task and later inbox messages through its [Unix socket](../claude-code.md#local-inbox-socket).
   CAO checks for Claude Code 2.1.224 or later in the launch pane. If the pane read
   fails and only the socket needs a version check, CAO launches with paste delivery.
-  After a server restart, CAO can reattach to the private socket. Recovery never
-  submits the draft.
+  The optional version check waits at most five seconds. After a server restart,
+  CAO can reattach to the private socket. Set `CAO_CLAUDE_INBOX_SOCKET=false`
+  before starting `cao-server` to use paste for both new and restored terminals.
 - **An answer that never arrives: look for `Not sent — no agent named '<id>' is
   reachable` in the pane.** The agent replied with Claude Code's own `SendMessage`, not
   CAO's `send_message`, and the reply went nowhere. CAO now removes `SendMessage` and 13

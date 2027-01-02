@@ -1726,6 +1726,31 @@ async def test_required_context_probe_cannot_time_out_to_paste(socket_home):
         await provider._check_context_launch(command, timeout=0, profile=profile)
 
 
+@pytest.mark.asyncio
+async def test_socket_opt_out_skips_probe_and_restore(socket_home, monkeypatch):
+    """Opting out leaves a running socket alone and keeps new launches on paste.
+
+    :param socket_home: Private socket directory.
+    :param monkeypatch: Disable the optional Claude inbox.
+    """
+    monkeypatch.setattr(claude_code, "CLAUDE_INBOX_SOCKET", False)
+    path = socket_home / "tmp" / "worker.sock"
+    path.parent.mkdir(mode=0o700)
+    provider = ClaudeCodeProvider("worker", "s", "w")
+    with (
+        socket.socket(socket.AF_UNIX) as server,
+        patch.object(claude_code, "get_backend") as backend,
+    ):
+        server.bind(str(path))
+        provider.restore_messaging_socket()
+        assert not provider.has_messaging_socket
+        command = provider._build_claude_command(None)
+        assert path.is_socket()
+        assert "--messaging-socket-path" not in command and "crossSessionInbound" not in command
+        assert await provider._check_context_launch(command, timeout=1) == command
+        backend.return_value.send_keys.assert_not_called()
+
+
 @pytest.mark.parametrize("runtime", [False, True])
 def test_manager_restores_inbox_socket_after_restart(socket_home, runtime):
     """A reconstructed provider can use and clean up its still-bound private socket.

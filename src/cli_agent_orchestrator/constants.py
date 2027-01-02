@@ -341,6 +341,13 @@ PYTE_MIDBURST_PROBE_S = _env_positive_float("CAO_PYTE_MIDBURST_PROBE_S", 1.0)
 # for capable providers (e.g., Claude Code).
 EAGER_INBOX_DELIVERY = os.environ.get("CAO_EAGER_INBOX_DELIVERY", "false").lower() == "true"
 
+CLAUDE_INBOX_SOCKET = os.environ.get("CAO_CLAUDE_INBOX_SOCKET", "true").lower() not in (
+    "0",
+    "false",
+    "no",
+    "off",
+)
+
 # Poll interval (seconds) for the OpenCode inbox poller. OpenCode buffers input
 # and its pipe-pane output can stop changing once the TUI settles, so the
 # FIFO/StatusMonitor pipeline may never emit an IDLE/COMPLETED status event to

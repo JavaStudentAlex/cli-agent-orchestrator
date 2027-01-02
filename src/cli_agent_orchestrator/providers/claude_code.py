@@ -30,7 +30,7 @@ from cli_agent_orchestrator.backends.base import (
     TerminalReplyTimeoutError,
 )
 from cli_agent_orchestrator.backends.registry import get_backend
-from cli_agent_orchestrator.constants import CAO_HOME_DIR
+from cli_agent_orchestrator.constants import CAO_HOME_DIR, CLAUDE_INBOX_SOCKET
 from cli_agent_orchestrator.models.provider_context import (
     CLAUDE_CACHE_TTL,
     CLAUDE_COMPACT_TOKENS,
@@ -1126,6 +1126,8 @@ class ClaudeCodeProvider(BaseProvider):
 
     def restore_messaging_socket(self) -> None:
         """Reattach after a server restart only to an owned socket in a private directory."""
+        if not CLAUDE_INBOX_SOCKET:
+            return
         uid = os.getuid() if hasattr(os, "getuid") else None
         for directory in _socket_directories(uid):
             path = directory / f"{self.terminal_id}.sock"
@@ -1269,7 +1271,7 @@ class ClaudeCodeProvider(BaseProvider):
         if self._stop_hook_workplace:
             launch_settings = json.loads(stop_hook_settings(self._stop_hook_workplace))
         self._messaging_socket_path = None
-        if enable_socket and getattr(profile, "container", None) is None:
+        if CLAUDE_INBOX_SOCKET and enable_socket and getattr(profile, "container", None) is None:
             self._messaging_socket_path = _prepare_socket(self.terminal_id)
         if self._messaging_socket_path:
             command_parts.extend(["--messaging-socket-path", str(self._messaging_socket_path)])
