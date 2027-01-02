@@ -109,6 +109,25 @@ def _check_then_deliver(pane):
 ORDERS = pytest.mark.parametrize("idle", [_deliver_then_check, _check_then_deliver])
 
 
+def test_eager_delivery_allows_a_note_from_the_waiting_caller(pane, monkeypatch):
+    """The only waiting caller can add context without asking for a second answer.
+
+    :param pane: Simulated receiver backed by the real inbox and edge store.
+    :param monkeypatch: Enable delivery while the receiver works.
+    """
+    monkeypatch.setattr(inbox_module, "EAGER_INBOX_DELIVERY", True)
+    question = _ask(C, "first")
+    assert pane.box.deliver_pending(S) == 1
+    pane.works()
+    _ask(C, "more context", expect_reply=False)
+    assert pane.monitor.get_status(S) == TerminalStatus.PROCESSING
+    assert [(edge.caller_id, edge.message_id) for edge in db.list_open_edges_into(S)] == [
+        (C, question)
+    ]
+    assert pane.box.deliver_pending(S) == 1
+    assert pane.typed == [(S, "first"), (S, "more context")]
+
+
 @pytest.mark.parametrize("sender, question", [(X, False), (C, True)])
 def test_eager_delivery_preserves_open_answer(pane, monkeypatch, sender, question):
     """Neither another caller nor a new question may take over the current answer."""
