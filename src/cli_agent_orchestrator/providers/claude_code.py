@@ -2254,19 +2254,24 @@ class ClaudeCodeProvider(BaseProvider):
             await asyncio.sleep(1.0)
 
     async def _prepare_telemetry(
-        self, profile: Optional["AgentProfile"], base_settings: Optional[str]
+        self,
+        profile: Optional["AgentProfile"],
+        base_settings: Optional[str],
+        *,
+        pane_shell: Optional[str],
     ) -> Optional[str]:
         """Keep the launch settings whether or not the shell accepts telemetry.
 
         :param profile: The profile loaded for this launch.
         :param base_settings: Inline JSON for the Stop hook and supported inbox socket.
+        :param pane_shell: Shell observed before the version probe, if known.
         :returns: The private settings path, or None to keep the inline settings.
         """
         pane = (self.session_name, self.window_name)
         return await telemetry_launch.prepare_claude(
             self.terminal_id,
             self._agent_profile,
-            lambda: get_backend().get_pane_shell(*pane),
+            lambda: pane_shell,
             lambda: get_backend().get_pane_working_directory(*pane),
             contained=profile is not None and profile.container is not None,
             base_settings=base_settings,
@@ -2302,6 +2307,17 @@ class ClaudeCodeProvider(BaseProvider):
 
         # Build properly escaped command string
         command = await asyncio.to_thread(self._build_claude_command, profile)
+        # Even after a timeout, claude --version can still own the foreground.
+        try:
+            async with asyncio.timeout(telemetry_launch.PREPARE_SECONDS):
+                pane_shell = await asyncio.to_thread(
+                    get_backend().get_pane_shell, self.session_name, self.window_name
+                )
+        except Exception as exc:  # Optional telemetry must never prevent a launch.
+            logger.warning(
+                "Could not read the launch shell for %s (%s)", self.terminal_id, type(exc).__name__
+            )
+            pane_shell = None
         command = await self._check_context_launch(command, init_timeout, profile)
 
         # Prevent the bypass permissions dialog from appearing (settings-based
@@ -2323,7 +2339,9 @@ class ClaudeCodeProvider(BaseProvider):
         unset, separator, invocation = command.partition("; ")
         args = shlex.split(invocation)
         base_settings = args[-1] if args[-2:-1] == ["--settings"] else None
-        telemetry_settings = await self._prepare_telemetry(profile, base_settings)
+        telemetry_settings = await self._prepare_telemetry(
+            profile, base_settings, pane_shell=pane_shell
+        )
         launch_command = command
         if telemetry_settings:
             if base_settings:

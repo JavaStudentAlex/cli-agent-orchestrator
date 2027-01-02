@@ -256,6 +256,38 @@ async def test_socket_and_stop_hook_survive_telemetry_shell_check(
 
 
 @pytest.mark.asyncio
+async def test_telemetry_uses_the_shell_before_the_socket_probe(running, monkeypatch):
+    """A timed-out version probe can still own the foreground when telemetry starts.
+
+    :param running: Scratch home with a telemetry receiver.
+    :param monkeypatch: Expire the probe as soon as its command reaches the pane.
+    """
+    pane = MagicMock()
+    pane.get_pane_shell.side_effect = lambda *_: "claude" if pane.send_keys.called else "zsh"
+    monkeypatch.setattr(claude_code, "_prepare_socket", lambda _: running / "worker.sock")
+    monkeypatch.setattr(claude_code, "_SOCKET_PROBE_TIMEOUT", 0)
+
+    command, settings = await launch(running, pane=pane, hook="demo")
+
+    assert "claude --version" in pane.send_keys.call_args_list[0].args[2]
+    assert "--messaging-socket-path" not in command
+    assert "env" in settings
+
+
+@pytest.mark.asyncio
+async def test_unreadable_launch_shell_keeps_the_stop_hook(running):
+    """A failed shell lookup disables telemetry without blocking a launch.
+
+    :param running: Scratch home with a telemetry receiver.
+    """
+    pane = MagicMock()
+    pane.get_pane_shell.side_effect = OSError("pane unavailable")
+    _, settings = await launch(running, pane=pane, hook="demo")
+    assert settings == json.loads(HOOK)
+    assert said() == ("unsupported", telemetry.OTHER_SHELL)
+
+
+@pytest.mark.asyncio
 async def test_a_telemetry_launch_settles_and_keeps_the_exit_guard(running):
     pane = MagicMock()
     pane.get_pane_current_command.side_effect = ["bash", "claude"]
