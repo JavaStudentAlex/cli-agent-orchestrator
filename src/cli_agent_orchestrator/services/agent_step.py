@@ -148,7 +148,7 @@ class StepExecutionError(Exception):
     caller (engine) can map it to its retry policy and the API boundary can map
     it to an HTTPException.
 
-    Carries two structured fields so callers never have to scrape the message:
+    Carries structured fields so callers never have to scrape the message:
 
     - ``kind`` distinguishes a worker that *ran long* (``"timeout"``) from one
       that reached ERROR or whose prompt delivery is uncertain (``"error"``) — the two
@@ -163,6 +163,8 @@ class StepExecutionError(Exception):
       The step does not delete it after ``"timeout"`` and ``"error"``. After
       ``"provider_error"`` and ``"produces_failed"`` it has tried to delete a terminal
       that it created, unless ``teardown=False``. It never deletes a reused one.
+    - ``retryable`` defaults to true. It is false when a worker may already
+      have received the prompt and another attempt could duplicate the task.
     """
 
     def __init__(
@@ -171,10 +173,19 @@ class StepExecutionError(Exception):
         *,
         kind: str = "timeout",
         terminal_id: Optional[str] = None,
+        retryable: bool = True,
     ) -> None:
+        """Record the failure and whether the workflow can safely retry it.
+
+        :param message: Description of the failure.
+        :param kind: Failure category for the workflow journal and API.
+        :param terminal_id: Worker terminal, if known.
+        :param retryable: Whether another attempt is safe.
+        """
         super().__init__(message)
         self.kind = kind
         self.terminal_id = terminal_id
+        self.retryable = retryable
 
 
 class StepCancelledError(Exception):
@@ -1015,6 +1026,7 @@ async def run_agent_step(
             f"uncertain prompt delivery to terminal {terminal_id}: {exc}",
             kind="error",
             terminal_id=terminal_id,
+            retryable=False,
         ) from exc
 
     # Wait for completion — IN-PROCESS poll of status_monitor (NOT the

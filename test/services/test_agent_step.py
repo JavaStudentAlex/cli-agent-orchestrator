@@ -1227,6 +1227,10 @@ class TestPromptDeliveryVerification:
     re-delivered via the shared confirm/redeliver helper instead of letting
     the worker sit unprompted for the whole step budget."""
 
+    def test_step_execution_errors_allow_retries_by_default(self):
+        """Existing step failures retain the workflow retry policy."""
+        assert StepExecutionError("x").retryable is True
+
     @pytest.mark.parametrize("failure", [TimeoutError("no response"), OSError("broken pipe")])
     def test_uncertain_send_identifies_the_live_worker(self, failure):
         """Preserve refusals and identify the worker when delivery becomes uncertain.
@@ -1250,6 +1254,7 @@ class TestPromptDeliveryVerification:
             with pytest.raises(StepExecutionError, match="uncertain prompt delivery") as error:
                 asyncio.run(run_agent_step("claude_code", "dev", "task", **options))
         assert error.value.kind == "error" and error.value.terminal_id == "worker"
+        assert error.value.retryable is False
         cause = error.value.__cause__
         if isinstance(failure, TimeoutError):
             # asyncio.to_thread recreates TimeoutError on Python 3.11 and 3.12.

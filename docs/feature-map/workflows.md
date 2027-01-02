@@ -81,6 +81,11 @@ shut down the scratch server. Even an attempt to run can execute an approved pla
 
 Line numbers refer to [`src/cli_agent_orchestrator/` at `734fd94`](https://github.com/awslabs/cli-agent-orchestrator/tree/734fd94c34f16aa067be55e88da4328dc58d1943/src/cli_agent_orchestrator).
 
+- **Symptom:** a YAML step fails on the first attempt with retries left.
+  **Cause:** if the worker may already have received the prompt, CAO records
+  `error_kind: "error"` and stops automatic retries to avoid a duplicate task
+  (`services/workflow_service.py`, `_run_step`).
+  **Fix:** check the worker at the recorded `terminal_id` before resending.
 - **Symptom:** the author still follows old instructions after an upgrade.
   **Cause:** `cao init` keeps existing skills (`cli/commands/init.py:177-190`).
   **Fix:** compare and back up local edits. To replace the copy, run

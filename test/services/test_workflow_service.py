@@ -385,6 +385,35 @@ async def test_on_failure_continue_run_completes(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_uncertain_prompt_delivery_stops_retries(monkeypatch):
+    """Fail once and retain the live worker when a second send could duplicate a task.
+
+    :param monkeypatch: Replace the worker launch with an uncertain send.
+    """
+    error = StepExecutionError(
+        "uncertain prompt delivery", kind="error", terminal_id="term-1", retryable=False
+    )
+    run_step = AsyncMock(side_effect=error)
+    monkeypatch.setattr(ws, "run_agent_step", run_step)
+
+    result = await ws.start_run(_spec(retries=2), {}, "runUncertain")
+
+    run_step.assert_awaited_once()
+    assert result.state == RunState.FAILED
+    step = result.steps[0]
+    assert step.state == StepState.FAILED
+    assert step.attempts == 1
+    assert step.error_kind == "error"
+    assert workflow_journal.get_step("runUncertain", "s1").terminal_id == "term-1"
+    failures = [
+        event
+        for event in workflow_journal.read_events("runUncertain")
+        if event.event_type == "step.attempt.failed"
+    ]
+    assert [(event.attempt, event.terminal_id) for event in failures] == [(1, "term-1")]
+
+
+@pytest.mark.asyncio
 async def test_retries_zero_one_attempt(monkeypatch):
     """retries:0 -> exactly one attempt, no retry."""
     mock = AsyncMock(side_effect=StepExecutionError("x", kind="error", terminal_id="t"))

@@ -1027,9 +1027,9 @@ async def _collect_structured_output(
 async def _run_step(record: RunRecord, step: WorkflowStep) -> bool:
     """Run one step through the two nested recovery loops (§2/§2a).
 
-    OUTER loop = bounded run-failure retry (B3-BR-4): a ``StepExecutionError``
-    (worker error / readiness or completion timeout) consumes an attempt and
-    retries the SAME prompt. INNER loop = the reprompt-once inside
+    OUTER loop = bounded run-failure retry (B3-BR-4): a retryable ``StepExecutionError``
+    consumes an attempt and retries the SAME prompt. Uncertain delivery ends
+    the loop to avoid duplicating work. INNER loop = the reprompt-once inside
     ``_collect_structured_output`` (B3-BR-5), called INSIDE the outer ``try`` so a
     reprompt crash is caught by the same ``except`` and consumes an attempt.
 
@@ -1196,6 +1196,8 @@ async def _run_step(record: RunRecord, step: WorkflowStep) -> bool:
                 provider=step.provider,
                 agent_profile=step.agent,
             )
+            if not exc.retryable:
+                break
             continue  # consume an attempt, retry the same prompt
         # Settled (COMPLETED or COMPLETED_UNVALIDATED) — neither is a run-failure.
         st.state = outcome
@@ -1255,8 +1257,7 @@ async def _run_step(record: RunRecord, step: WorkflowStep) -> bool:
         )
         return False
 
-    # Attempts exhausted: every attempt raised StepExecutionError. A halt is
-    # reported to the caller, never published on the record here.
+    # No safe attempts remain. Report a halt to the caller, never on the record here.
     return await _settle_step_failed(record, step, last_error_kind)
 
 
