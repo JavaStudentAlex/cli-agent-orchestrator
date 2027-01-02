@@ -131,8 +131,12 @@ def test_socket_rejects_unencodable_input_before_write(socket_dispatch):
     backend.send_keys.assert_not_called()
 
 
-def test_socket_fallback_retains_memory_and_protects_draft(socket_dispatch):
-    """The operator's draft blocks fallback and the retry still receives the memory once."""
+def test_socket_fallback_retains_memory_and_protects_draft(socket_dispatch, caplog):
+    """A draft quietly blocks fallback and the retry still receives the memory once.
+
+    :param socket_dispatch: Claude provider with a failing connection.
+    :param caplog: Check that routine deferrals stay at debug level.
+    """
     provider, sock, backend = socket_dispatch
     sock.connect.side_effect = ConnectionRefusedError("gone")
     backend.has_recent_client_input.return_value = True
@@ -142,9 +146,13 @@ def test_socket_fallback_retains_memory_and_protects_draft(socket_dispatch):
         patch.object(service, "input_box_is_empty", side_effect=[False, True]),
         patch.object(provider, "mark_input_received") as mark,
         patch.object(provider, "record_dispatched_message") as record,
+        caplog.at_level("DEBUG", logger=service.__name__),
     ):
         with pytest.raises(service.DraftBlocksPasteError, match="typing"):
             service.dispatch_input("worker", "task", **options)
+        assert [
+            r.levelname for r in caplog.records if "Failed to send input" in r.getMessage()
+        ] == ["DEBUG"]
         service.status_monitor.notify_input_sent.assert_not_called()
         service.status_monitor.clear_rolling_buffer.assert_not_called()
         mark.assert_not_called()
@@ -233,6 +241,53 @@ def test_socket_lost_while_typing_keeps_immediate_message_pending(
     sock.connect.assert_called_once()
     assert result == inbox.DELIVERY_DEFERRED
     assert database.get_pending_messages("worker") == [message]
+
+
+@pytest.mark.parametrize("draft_at", [299, 300])
+def test_stale_socket_rechecks_for_a_draft_during_connect(
+    socket_dispatch, isolated_memory_db, draft_at
+):
+    """A draft appearing during connect restarts the wait before a single-message paste.
+
+    :param socket_dispatch: Real dispatch with a stale socket and a recording backend.
+    :param isolated_memory_db: Private inbox and terminal records.
+    :param draft_at: Time a draft appears, just before or at the wait limit.
+    """
+    from cli_agent_orchestrator.clients import database
+    from cli_agent_orchestrator.models.terminal import TerminalStatus
+    from cli_agent_orchestrator.services import inbox_service as inbox
+
+    _, sock, backend = socket_dispatch
+    database.create_terminal("worker", "s", "w", "claude_code")
+    first = database.create_inbox_message("sender", "worker", "first")
+    second = database.create_inbox_message("sender", "worker", "second")
+    backend.has_recent_client_input.return_value = True
+    sock.connect.side_effect = ConnectionRefusedError("gone")
+    box = inbox.InboxService()
+    with (
+        patch.object(inbox, "time") as clock,
+        patch.object(inbox.status_monitor, "get_status", return_value=TerminalStatus.IDLE),
+        patch.object(service, "input_box_is_empty", return_value=None) as empty,
+        patch.object(service, "inject_memory_context", side_effect=lambda text, *_: text),
+        patch.object(box, "_confirm_submitted", return_value=True),
+    ):
+        clock.monotonic.return_value = 0
+        assert box.deliver_pending("worker") == inbox.DELIVERY_DEFERRED
+        clock.monotonic.return_value = draft_at
+        # The draft is visible only at the failed connect. A popup hides it again.
+        empty.side_effect = [None, False, None]
+        assert box.deliver_pending("worker") == inbox.DELIVERY_DEFERRED
+        empty.side_effect = None
+        clock.monotonic.return_value = draft_at + 299
+        assert box.deliver_pending("worker") == inbox.DELIVERY_DEFERRED
+        backend.send_keys.assert_not_called()
+        assert database.get_pending_messages("worker", limit=2) == [first, second]
+        clock.monotonic.return_value = draft_at + 300
+        assert box.deliver_pending("worker") == 1
+    assert sock.connect.call_count == 4
+    backend.send_keys.assert_called_once()
+    assert backend.send_keys.call_args.args == ("s", "w", "first")
+    assert database.get_pending_messages("worker") == [second]
 
 
 class TestTerminalServiceWorkingDirectory:

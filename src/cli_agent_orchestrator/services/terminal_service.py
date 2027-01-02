@@ -8324,6 +8324,15 @@ def _refuse_if_pane_back_at_shell(
 class DraftBlocksPasteError(InputNotSentError):
     """The socket was unavailable and a draft prevented a safe paste."""
 
+    def __init__(self, message: str, *, draft_visible: bool = False) -> None:
+        """Preserve a draft sighting even if a popup hides it on the next read.
+
+        :param message: Reason for postponing the paste.
+        :param draft_visible: A draft or a different input pane was observed.
+        """
+        super().__init__(message)
+        self.draft_visible = draft_visible
+
 
 class TerminalRowMissingError(InputNotSentError, ValueError):
     """``dispatch_input`` found no metadata row, or a step before the send raised ``ValueError``.
@@ -8402,10 +8411,12 @@ def dispatch_input(
     *,
     is_task: bool = False,
     allow_failed_turn: bool = False,
+    allow_unreadable_box: bool = False,
 ) -> int:
     """Dispatch orchestrated input through a provider socket when available.
 
     :param orchestration_type: A machine-originated task, or None for interactive input.
+    :param allow_unreadable_box: The inbox wait expired. A visible draft still blocks paste.
     :returns: The output generation immediately before the socket write or terminal paste.
     :raises DraftBlocksPasteError: A draft prevents fallback after a failed connection.
 
@@ -8666,14 +8677,16 @@ def dispatch_input(
                     and INBOX_TYPING_QUIET_SECONDS > 0
                     and not backend.supports_event_inbox()
                     and backend.has_recent_client_input(*window, INBOX_TYPING_QUIET_SECONDS) is True
-                    and not input_box_is_empty(terminal_id, input_pane=True)
                 ):
-                    if memory_added:
-                        with _memory_injected_lock:
-                            _memory_injected_terminals.discard(terminal_id)
-                    raise DraftBlocksPasteError(
-                        "Messaging socket unavailable while a person is typing in the terminal"
-                    ) from exc
+                    empty = input_box_is_empty(terminal_id, input_pane=True)
+                    if empty is False or (empty is None and not allow_unreadable_box):
+                        if memory_added:
+                            with _memory_injected_lock:
+                                _memory_injected_terminals.discard(terminal_id)
+                        raise DraftBlocksPasteError(
+                            "Messaging socket unavailable while a person is typing in the terminal",
+                            draft_visible=empty is False,
+                        ) from exc
                 logger.warning("Socket unavailable for %s, using paste: %s", terminal_id, exc)
 
         # Check how many Enter keys the provider needs after paste
@@ -8837,15 +8850,12 @@ def dispatch_input(
         return dispatch_boundary
 
     except Exception as e:
-        # ERROR, except for a pane-check hold whose episode was already logged
-        # at ERROR once (#896): the inbox retries it for as long as the dialog
-        # stays open.
+        # The inbox logs a draft wait once, as does the pane guard for a dialog (#896).
+        deferred = isinstance(e, DraftBlocksPasteError) or (
+            isinstance(e, TerminalInputBlockedError) and e.repeat_of_logged_hold
+        )
         logger.log(
-            (
-                logging.DEBUG
-                if isinstance(e, TerminalInputBlockedError) and e.repeat_of_logged_hold
-                else logging.ERROR
-            ),
+            logging.DEBUG if deferred else logging.ERROR,
             f"Failed to send input to terminal {terminal_id}: {e}",
         )
         # Nothing reached the pane before send_keys (reply-delivery-failure D4).

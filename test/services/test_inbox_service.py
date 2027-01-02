@@ -2138,6 +2138,37 @@ class TestPersonTypingHoldsDelivery:
         assert [check(limit), check(limit + 30)] == [1, 0]
         receiver.paste.assert_called_once()
 
+    def test_stale_socket_uses_the_unreadable_box_limit(self, receiver, check, monkeypatch, caplog):
+        """Track the original wait across failed connections and skip batching at its limit.
+
+        :param receiver: Idle receiver with recent client activity.
+        :param check: Attempt delivery at the given time.
+        :param monkeypatch: Expose the stale socket to the inbox.
+        :param caplog: Capture the start and end of the wait.
+        """
+        from cli_agent_orchestrator.services import inbox_service as inbox
+
+        monkeypatch.setattr(inbox, "provider_manager", receiver.providers)
+        provider = receiver.providers.get_provider.return_value
+        provider.can_send_orchestrated_via_socket.return_value = True
+        held = inbox.DraftBlocksPasteError("socket unavailable")
+        receiver.paste.side_effect = [held, held, 7]
+        with caplog.at_level("INFO", logger=inbox.__name__):
+            assert [check(0), check(299)] == [DELIVERY_DEFERRED] * 2
+            attempts = receiver.paste.call_args_list
+            assert all(not c.kwargs.get("allow_unreadable_box") for c in attempts)
+            with patch.object(
+                InboxService, "_next_batch", return_value=[receiver.message]
+            ) as batch:
+                assert check(300) == 1
+                batch.assert_not_called()
+        assert receiver.paste.call_args.kwargs["allow_unreadable_box"] is True
+        waits = [line for line in caplog.messages if " waits" in line]
+        assert [line.partition(":")[0] for line in waits] == [
+            f"Message {receiver.message.id} waits",
+            f"Message {receiver.message.id} waits no longer",
+        ]
+
     def test_a_draft_that_cao_sees_has_no_limit(self, receiver, check):
         """The paste would join it, however long the person takes."""
         results = {check(seconds, self.DRAFT) for seconds in (0, 299, 300, 3600)}

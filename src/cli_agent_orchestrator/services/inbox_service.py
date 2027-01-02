@@ -599,11 +599,15 @@ class InboxService:
             # confirmation held the lock until the receiver started on it (#1495).
             return DELIVERY_DEFERRED
 
-        # Before the first step with an effect: a held message is left as it is.
-        live_socket = getattr(provider, "can_send_orchestrated_via_socket", lambda: False)()
-        waits = live_socket is not True and self._person_is_typing(terminal_id, messages[0].id)
-        if waits:
-            return DELIVERY_DEFERRED
+        # A bound socket can refuse connections. Keep timing a previous paste hold,
+        # but always try the socket first in case it has recovered.
+        live_socket = getattr(provider, "can_send_orchestrated_via_socket", lambda: False)() is True
+        held = self._held_message.get(terminal_id)
+        waits: Optional[bool] = False
+        if not live_socket or (held is not None and held[0] == messages[0].id):
+            waits = self._person_is_typing(terminal_id, messages[0].id)
+            if waits and not live_socket:
+                return DELIVERY_DEFERRED
 
         if not eager and list_open_message_edges([messages[0].id]):
             # A new question. Whoever waits for the turn before it gets that answer now,
@@ -675,6 +679,8 @@ class InboxService:
         # call it was before.
         typed_text = typed if typed != combined else None
         extra: Dict[str, Any] = {} if typed_text is None else {"typed_text": typed_text}
+        if waits is None:
+            extra["allow_unreadable_box"] = True
         try:
             pre_dispatch_status = status_monitor.get_status(terminal_id) if native_confirm else None
             # Taken from dispatch_input's return value -- sampled AFTER the
@@ -805,8 +811,9 @@ class InboxService:
                     payload={"inbox_id": message.id, "attempts": message.delivery_attempts + 1},
                 )
             self._settle_reply_edges(terminal_id, batch)
-        except DraftBlocksPasteError:
+        except DraftBlocksPasteError as exc:
             # A draft postpones even immediate delivery without spending a retry.
+            self._person_is_typing(terminal_id, batch[0].id, draft_visible=exc.draft_visible)
             requeued_pending = self._put_back(terminal_id, batch, report)
         except TerminalNotFoundError as e:
             # Pane not resolvable yet (e.g. a herdr pane that isn't mapped
@@ -952,7 +959,9 @@ class InboxService:
             self._held_message[terminal_id] = (first.id, time.monotonic(), logged)
         return batch if empty is True else [first]
 
-    def _person_is_typing(self, terminal_id: str, message_id: int) -> Optional[bool]:
+    def _person_is_typing(
+        self, terminal_id: str, message_id: int, *, draft_visible: bool = False
+    ) -> Optional[bool]:
         """Whether a message waits: a person used the window just now, and may have a draft there.
 
         A paste would join that draft, and its Enter would submit both. A box that is
@@ -962,7 +971,10 @@ class InboxService:
         and again from each check that sees a draft, or another pane that gets the paste.
         The log names the message once when its wait starts, and once more if the limit ends it.
 
-        None if only that limit ends the wait: the box may still hold a draft.
+        :param terminal_id: Recipient of the pending paste.
+        :param message_id: First message waiting for this terminal.
+        :param draft_visible: Dispatch just saw a draft when the socket failed.
+        :returns: True to hold, False to send, or None if only the wait limit permits a paste.
         """
         backend = get_backend()
         # A backend with an event inbox cannot tell: spare it the read of the database.
@@ -982,7 +994,11 @@ class InboxService:
                 type(exc).__name__,
             )
             return False
-        empty = terminal_service.input_box_is_empty(terminal_id, input_pane=True)
+        empty = (
+            False
+            if draft_visible
+            else terminal_service.input_box_is_empty(terminal_id, input_pane=True)
+        )
         if empty:
             return False
         now = time.monotonic()

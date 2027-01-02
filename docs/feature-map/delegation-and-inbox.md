@@ -4,7 +4,10 @@ Supervisors delegate work with `handoff` and `assign`, and agents
 exchange messages through `send_message` and `read_inbox`. All queued messages
 converge on `InboxService.deliver_pending()`, which checks terminal status.
 On tmux, a paste waits while a person types. A [Claude Code socket](../claude-code.md#local-inbox-socket)
-leaves drafts untouched. [Eager delivery](../inbox-delivery.md#eager-delivery) holds
+leaves drafts untouched. If a socket refuses a connection, the usual typing
+wait applies to paste. After five minutes with an unreadable box and recent
+activity, CAO pastes one message by default. A visible draft restarts the wait.
+[Eager delivery](../inbox-delivery.md#eager-delivery) holds
 a message while another caller waits for the receiver's answer.
 
 Code citations in this entry were checked against commit
