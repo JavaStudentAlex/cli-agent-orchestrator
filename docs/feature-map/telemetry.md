@@ -40,6 +40,9 @@ fake claude ready
 
 ## What usually lies
 
+- **The launch reports an unsupported shell.** CAO reads the pane shell before
+  the Claude Code version probe can take the foreground (`ClaudeCodeProvider.initialize`).
+  If that read fails, the agent can still start. Check the server log for a shell lookup warning.
 - **The saved port answers, but another program holds it.**
   CAO checks the lock holder (`_receiver` in `telemetry/intake.py`). Free the port, or follow
   the steps for changing it in [the receiver guide](../telemetry.md#the-receiver).

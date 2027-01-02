@@ -7257,9 +7257,9 @@ async def run_step(
     - A failed step returns a STRUCTURED detail object
       ``{"message": str, "kind": "timeout"|"error"|"provider_error"|"produces_failed",
       "terminal_id": str|None}``.
-    - ``kind`` is the AUTHORITATIVE discriminator. ``kind="error"`` => the worker
-      CRASHED (the terminal reached ``TerminalStatus.ERROR``); ``kind="timeout"``
-      => the readiness, completion, or cumulative user-wait budget elapsed;
+    - ``kind`` is the AUTHORITATIVE discriminator. ``kind="error"`` means the worker
+      crashed (``TerminalStatus.ERROR``) or prompt delivery is uncertain.
+      ``kind="timeout"`` => the readiness, completion, or cumulative user-wait budget elapsed;
       ``kind="provider_error"`` => the provider refused in band (issue #638: a
       model/API error printed where the model's answer belongs);
       ``kind="produces_failed"`` => a file in ``produces`` is missing, empty or

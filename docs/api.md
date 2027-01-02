@@ -936,8 +936,9 @@ to new inputs and edits; existing rows and stored fingerprints are not migrated.
 - When `POST /terminals/run-step` fails on a known worker, `detail` contains
   `{message, kind, terminal_id}`. If a dialog blocks a handoff, CAO returns
   409 with `kind: "waiting_user_answer"` and the live worker's `terminal_id`.
-  CAO returns 502 if the worker crashes, the provider reports an error or a declared
-  file fails its check (`kind` `error`, `provider_error` or `produces_failed`).
+  CAO returns 502 with `kind: "error"` if the worker crashes or prompt delivery
+  is uncertain. A provider error or a failed file check also returns 502
+  (`provider_error` or `produces_failed`).
   It returns 504 (`timeout`) if the step runs too long and 500 with
   `kind: "extraction_failed"` if it cannot read the worker's answer. A bad
   terminal reference is 404, and any other unclassified failure (the catch-all) is 500 with a
@@ -1010,8 +1011,12 @@ more than 16 paths, or `produces` with `use_worktree` or `reuse_terminal_id` ret
   caller). Supplying it opts the call into durable persistence; omitting it
   behaves exactly as before, with no persistence overhead.
 - Use `detail.kind` to decide how to handle a failed step.
-  - `waiting_user_answer` -> 409. A dialog blocked the handoff. The response
-    includes the live worker's `terminal_id` so you can answer the dialog.
+  - `waiting_user_answer` -> 409. A dialog blocked the handoff. A direct
+    `POST /terminals/run-step` leaves the worker alive and returns its
+    `terminal_id` so you can answer the dialog. A remote MCP
+    `handoff(..., target_host=...)` attempts to delete the remote terminal
+    whenever a non-200 response identifies it, including this 409. This
+    releases the remote worker slot if cleanup succeeds.
   - `identity_pending` -> 409. A reused Kiro terminal (`reuse_terminal_id`) is
     still checking its identity or its screen hides the row that names the agent.
     The response includes `retryable: true`.

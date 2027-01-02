@@ -40,15 +40,34 @@ curl -X POST "http://localhost:9889/sessions?provider=claude_code&agent_profile=
 
 ### Local inbox socket
 
-Before enabling a local socket, `ClaudeCodeProvider` runs `claude --version` in the launch pane.
-If it cannot confirm Claude Code 2.1.224 or later, CAO falls back to terminal paste.
+Local inbox sockets are enabled by default. To use terminal paste instead,
+set `CAO_CLAUDE_INBOX_SOCKET=false` before starting `cao-server`. This skips
+socket preparation, the socket-only version check and reattachment on restart.
+
+CAO looks for a private directory for `<terminal_id>.sock` in this order.
+
+1. `$CAO_HOME_DIR/tmp`
+2. `$XDG_RUNTIME_DIR/cao-sock-<uid>` if the runtime directory is absolute,
+   owned by the current user and has mode `0700`
+3. `/tmp/cao-sock-<uid>`
+
+The full path, including the filename, must fit in 96 UTF-8 bytes. CAO skips
+longer paths. It creates the selected directory with mode `0700` or changes
+an existing directory it owns to that mode, including `$CAO_HOME_DIR/tmp`.
+If no safe path is available, CAO uses terminal paste.
+
+Before enabling the socket, CAO runs `claude --version` in the launch pane.
+When only the socket needs the check, CAO waits up to five seconds or the
+launch timeout, whichever is shorter. If CAO cannot confirm Claude Code
+2.1.224 or later, it falls back to paste. Required context controls still
+use the launch timeout and must pass their checks.
 With a supported version and a private socket path, CAO passes `--messaging-socket-path`
 and `"crossSessionInbound": "accept"` at launch. The first `assign` or `handoff`
 can start a new session's first turn. A later `send_message` leaves any unsent
 draft in the composer. Manual input and dialog answers still use the terminal.
 
-After a `cao-server` restart, CAO reattaches to the existing `<terminal_id>.sock`
-if its private directory remains reachable. Other processes with the same
+After a `cao-server` restart with sockets enabled, CAO reattaches to an owned
+`<terminal_id>.sock` in a private directory. Other processes with the same
 UID can send messages. A repository's `.claude/settings.json` can override the
 setting with `"crossSessionInbound": "hold"` and delay delivery. Claude Code
 2.1.358 can suppress identical messages sent milliseconds apart even with distinct
