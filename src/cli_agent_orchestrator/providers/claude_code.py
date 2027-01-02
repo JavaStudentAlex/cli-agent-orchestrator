@@ -67,6 +67,7 @@ _SETTINGS_WRITE_LOCK = threading.Lock()
 # the only reason CAO ever writes ~/.claude/settings.json.
 BYPASS_PERMISSIONS_FLAG = "--dangerously-skip-permissions"
 _SOCKET_TIMEOUT = 2.0
+_SOCKET_PROBE_TIMEOUT = 5.0
 _SOCKET_FALLBACK_ROOT = Path("/tmp")
 
 
@@ -1543,7 +1544,8 @@ class ClaudeCodeProvider(BaseProvider):
         )
         backend = get_backend()
         await asyncio.to_thread(backend.send_keys, self.session_name, self.window_name, probe)
-        deadline = time.monotonic() + (timeout if required else min(timeout, _SOCKET_TIMEOUT))
+        budget = timeout if required else min(timeout, _SOCKET_PROBE_TIMEOUT)
+        deadline = time.monotonic() + budget
         while (remaining := deadline - time.monotonic()) > 0:
             history = asyncio.to_thread(
                 backend.get_history,

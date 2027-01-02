@@ -1574,7 +1574,7 @@ async def test_initialize_socket_uses_pane_cli(socket_home, monkeypatch, wrapper
         )
 
     if wrapper is None:
-        monkeypatch.setattr(claude_code, "_SOCKET_TIMEOUT", 0.05)
+        monkeypatch.setattr(claude_code, "_SOCKET_PROBE_TIMEOUT", 0.05)
         backend.get_history.side_effect = ["", AssertionError("socket probe exceeded its budget")]
     elif isinstance(wrapper, Exception):
         backend.get_history.side_effect = wrapper
@@ -1657,7 +1657,7 @@ async def test_socket_probe_ignores_a_version_that_arrives_too_late(
     :param monkeypatch: Shorten the optional probe budget and fix its nonce.
     :param caplog: Capture the timeout while the pane read is still in progress.
     """
-    monkeypatch.setattr(claude_code, "_SOCKET_TIMEOUT", 0.05)
+    monkeypatch.setattr(claude_code, "_SOCKET_PROBE_TIMEOUT", 0.05)
     monkeypatch.setattr(claude_code, "uuid4", lambda: UUID(int=0))
     provider = ClaudeCodeProvider("worker", "s", "w")
     command = provider._build_claude_command(None)
